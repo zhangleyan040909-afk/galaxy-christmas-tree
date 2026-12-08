@@ -25,13 +25,27 @@ const DEFAULT_BLESSING = {
   ],
 };
 
+function getRecipient(hash) {
+  const name = new URLSearchParams(hash.slice(1)).get('to')?.trim();
+  return name && /^[\p{Script=Han}·]{1,8}$/u.test(name) ? name : '';
+}
+
 export class Controls {
+  get defaultGreeting() {
+    return this.recipient ? this.recipient + '，圣诞快乐' : DEFAULT_GREETING;
+  }
+
+  get defaultBlessingTo() {
+    return this.recipient ? '致 ' + this.recipient : DEFAULT_BLESSING.to;
+  }
+
   constructor({ experience, handController, photoStore, sharedTree, sound = null, onOpeningPlaybackChange }) {
     this.experience = experience;
     this.handController = handController;
     this.photoStore = photoStore;
     this.sound = sound;
-    this.shared = Boolean(sharedTree);
+    this.recipient = sharedTree ? '' : getRecipient(location.hash);
+    this.shared = Boolean(sharedTree || this.recipient);
     this.openingPlaying = false;
     this.onOpeningPlaybackChange = onOpeningPlaybackChange;
 
@@ -107,7 +121,14 @@ export class Controls {
 
     this.themeButtons = new Map();
     this.editingGreeting = false;
-    this.savedGreeting = (sharedTree ? sharedTree.greeting : localStorage.getItem(GREETING_STORAGE_KEY)) || DEFAULT_GREETING;
+    const greeting = this.shared ? sharedTree?.greeting : localStorage.getItem(GREETING_STORAGE_KEY);
+    this.savedGreeting = greeting || this.defaultGreeting;
+
+    if (!sharedTree) {
+      window.addEventListener('hashchange', () => {
+        if (getRecipient(location.hash) !== this.recipient) location.reload();
+      });
+    }
 
     this._initGreeting();
     this._initThemeDots();
@@ -119,20 +140,24 @@ export class Controls {
     this.syncFullscreenUI();
     this.syncSoundUI();
     this.sound?.setOnChange?.(() => this.syncSoundUI());
-    if (sharedTree) {
+    if (this.shared) {
       document.body.classList.add('shared-mode');
-      this.experience.setTheme(sharedTree.themeId);
-      this.applyThemeUI(this.experience.themeId);
       this.btnBlessing.classList.add('hidden');
       this.greetingEl.removeAttribute('title');
       this.greetingEl.removeAttribute('aria-label');
       this.poetryLetter.removeAttribute('title');
-      document.getElementById('photo-edit-actions').classList.add('hidden');
-      const makeTree = document.getElementById('make-own-tree');
-      makeTree.href = treeShareUrl();
-      makeTree.classList.remove('hidden');
-      for (const photo of sharedTree.photos) {
-        this.experience.photoWall.addPhoto({ id: photo.id, dataUrl: photo.url });
+      document.getElementById('photo-edit-actions').remove();
+      if (sharedTree) {
+        this.experience.setTheme(sharedTree.themeId);
+        this.applyThemeUI(this.experience.themeId);
+        const makeTree = document.getElementById('make-own-tree');
+        makeTree.href = treeShareUrl();
+        makeTree.classList.remove('hidden');
+        for (const photo of sharedTree.photos) {
+          this.experience.photoWall.addPhoto({ id: photo.id, dataUrl: photo.url });
+        }
+      } else {
+        this.btnPhotos.classList.add('hidden');
       }
       this.refreshPhotoUI();
     } else {
@@ -150,11 +175,12 @@ export class Controls {
   }
 
   _loadBlessing() {
+    if (this.recipient) return { to: this.defaultBlessingTo, lines: [...DEFAULT_BLESSING.lines] };
     try {
       const raw = localStorage.getItem(BLESSING_STORAGE_KEY);
       if (raw) {
         const parsed = JSON.parse(raw);
-        const to = typeof parsed?.to === 'string' ? parsed.to : DEFAULT_BLESSING.to;
+        const to = typeof parsed?.to === 'string' ? parsed.to : this.defaultBlessingTo;
         const lines = Array.isArray(parsed?.lines)
           ? parsed.lines.filter((s) => typeof s === 'string')
           : DEFAULT_BLESSING.lines;
@@ -170,7 +196,7 @@ export class Controls {
     } catch {
       // 忽略损坏的本地缓存
     }
-    return { to: DEFAULT_BLESSING.to, lines: [...DEFAULT_BLESSING.lines] };
+    return { to: this.defaultBlessingTo, lines: [...DEFAULT_BLESSING.lines] };
   }
 
   _hasCustomBlessing() {
@@ -180,8 +206,8 @@ export class Controls {
     const message = lines.map(line => line.trim()).filter(Boolean).join('\n');
     return Boolean(
       sender?.trim() || fireworkText?.trim() ||
-      (greeting && greeting !== DEFAULT_GREETING) ||
-      (recipient && recipient !== DEFAULT_BLESSING.to) ||
+      (greeting && greeting !== this.defaultGreeting) ||
+      (recipient && recipient !== this.defaultBlessingTo) ||
       (message && message !== DEFAULT_BLESSING.lines.join('\n'))
     );
   }
@@ -584,7 +610,7 @@ export class Controls {
     if (!count) {
       const empty = document.createElement('div');
       empty.className = 'photo-empty';
-      empty.textContent = '暂无挂件照片，点击「上传照片」即可添加到圣诞树。';
+      empty.textContent = this.shared ? '暂无挂件照片。' : '暂无挂件照片，点击「上传照片」即可添加到圣诞树。';
       this.photoGrid.appendChild(empty);
       return;
     }
@@ -629,6 +655,7 @@ export class Controls {
   }
 
   openPhotoModal() {
+    if (this.recipient) return;
     this._setPhotoModalStatus('');
     this.refreshPhotoUI();
     this.photoModal.classList.remove('hidden');
@@ -733,7 +760,7 @@ export class Controls {
   _beginEditGreeting() {
     if (this.shared || this.editingGreeting) return;
     this.editingGreeting = true;
-    this.savedGreeting = this.greetingEl.textContent.trim() || DEFAULT_GREETING;
+    this.savedGreeting = this.greetingEl.textContent.trim() || this.defaultGreeting;
     this.greetingEl.contentEditable = 'true';
     this.greetingEl.focus();
 
@@ -751,7 +778,7 @@ export class Controls {
 
     if (save) {
       const next = this.greetingEl.textContent.replace(/\s+/g, ' ').trim();
-      this.savedGreeting = next || DEFAULT_GREETING;
+      this.savedGreeting = next || this.defaultGreeting;
       this.greetingEl.textContent = this.savedGreeting;
       localStorage.setItem(GREETING_STORAGE_KEY, this.savedGreeting);
     } else {
@@ -880,7 +907,7 @@ export class Controls {
       if (e.target === this.blessingModal) this.closeBlessingModal();
     });
     this.btnBlessingReset?.addEventListener('click', () => {
-      this.inputBlessingTo.value = DEFAULT_BLESSING.to;
+      this.inputBlessingTo.value = this.defaultBlessingTo;
       this.inputBlessingBody.value = DEFAULT_BLESSING.lines.join('\n');
       this.inputBlessingSender.value = '';
       this.inputBlessingFirework.value = '';
@@ -892,7 +919,7 @@ export class Controls {
         .map((s) => s.trim())
         .filter(Boolean);
       this.blessing = {
-        ...(to || lines.length ? { to, lines } : DEFAULT_BLESSING),
+        ...(to || lines.length ? { to, lines } : { to: this.defaultBlessingTo, lines: DEFAULT_BLESSING.lines }),
         sender: this.inputBlessingSender.value.trim(),
         fireworkText: this.inputBlessingFirework.value.trim(),
       };

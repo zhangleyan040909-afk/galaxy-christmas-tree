@@ -25,9 +25,26 @@ const DEFAULT_BLESSING = {
   ],
 };
 
-function getRecipient(hash) {
-  const name = new URLSearchParams(hash.slice(1)).get('to')?.trim();
-  return name && /^[\p{Script=Han}·]{1,8}$/u.test(name) ? name : '';
+function getRecipientCard(hash) {
+  const params = new URLSearchParams(hash.slice(1));
+  const name = params.get('to')?.trim();
+  const recipient = name && /^[\p{Script=Han}·]{1,8}$/u.test(name) ? name : '';
+  const encoded = params.get('msg');
+  if (!recipient || !encoded || encoded.length > 4096 || !/^[A-Za-z0-9_-]+$/.test(encoded)) {
+    return { recipient, message: '' };
+  }
+
+  try {
+    const base64 = encoded.replaceAll('-', '+').replaceAll('_', '/');
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+    const message = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes);
+    if (message.trim() && Array.from(message).length <= 480 && message.split('\n').length <= 20) {
+      return { recipient, message };
+    }
+  } catch {
+    // A damaged link still opens the recipient's standard card.
+  }
+  return { recipient, message: '' };
 }
 
 export class Controls {
@@ -44,7 +61,9 @@ export class Controls {
     this.handController = handController;
     this.photoStore = photoStore;
     this.sound = sound;
-    this.recipient = sharedTree ? '' : getRecipient(location.hash);
+    const card = getRecipientCard(sharedTree ? '' : location.hash);
+    this.recipient = card.recipient;
+    this.recipientMessage = card.message;
     this.shared = Boolean(sharedTree || this.recipient);
     this.openingPlaying = false;
     this.onOpeningPlaybackChange = onOpeningPlaybackChange;
@@ -93,6 +112,7 @@ export class Controls {
 
     this.introPoetry = document.getElementById('intro-poetry');
     this.poetryLetter = document.getElementById('poetry-letter');
+    if (this.recipientMessage) this.poetryLetter.classList.add('has-card-message');
     this.poetryToEl = document.getElementById('poetry-to');
     this.poetryLinesEl = document.getElementById('poetry-lines');
     this.poetryTimers = [];
@@ -126,7 +146,10 @@ export class Controls {
 
     if (!sharedTree) {
       window.addEventListener('hashchange', () => {
-        if (getRecipient(location.hash) !== this.recipient) location.reload();
+        const nextCard = getRecipientCard(location.hash);
+        if (nextCard.recipient !== this.recipient || nextCard.message !== this.recipientMessage) {
+          location.reload();
+        }
       });
     }
 
@@ -175,7 +198,12 @@ export class Controls {
   }
 
   _loadBlessing() {
-    if (this.recipient) return { to: this.defaultBlessingTo, lines: [...DEFAULT_BLESSING.lines] };
+    if (this.recipient) {
+      return {
+        to: this.defaultBlessingTo,
+        lines: this.recipientMessage ? this.recipientMessage.split(/\r?\n/) : [...DEFAULT_BLESSING.lines],
+      };
+    }
     try {
       const raw = localStorage.getItem(BLESSING_STORAGE_KEY);
       if (raw) {

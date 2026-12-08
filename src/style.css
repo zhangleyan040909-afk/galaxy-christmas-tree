@@ -1174,6 +1174,11 @@ a.tool-btn {
   min-height: 1.92em;
 }
 
+.has-card-message .poetry-line {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
 .typing-cursor {
   display: inline-block;
   width: 2px;
@@ -1253,6 +1258,20 @@ a.tool-btn {
     font-size: clamp(20px, calc(5.4 * var(--view-w)), 25px);
     line-height: 1.78;
     letter-spacing: 0.08em;
+  }
+
+  .poetry-letter.has-card-message {
+    max-height: calc(79 * var(--view-h));
+    overflow-y: auto;
+  }
+
+  .has-card-message .poetry-lines {
+    font-size: clamp(15px, min(calc(4.5 * var(--view-w)), calc(5 * var(--view-h))), 22px);
+    line-height: 1.55;
+  }
+
+  .has-card-message .poetry-line {
+    min-height: 1.55em;
   }
 
   .blessing-input,

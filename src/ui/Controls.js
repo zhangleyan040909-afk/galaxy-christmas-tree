@@ -165,7 +165,8 @@ export class Controls {
     this.sound?.setOnChange?.(() => this.syncSoundUI());
     if (this.shared) {
       document.body.classList.add('shared-mode');
-      this.btnBlessing.classList.add('hidden');
+      this.btnBlessing.remove();
+      this.blessingModal.remove();
       this.greetingEl.removeAttribute('title');
       this.greetingEl.removeAttribute('aria-label');
       this.poetryLetter.removeAttribute('title');
